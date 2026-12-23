@@ -1,15 +1,24 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { GET, POST } from '@/app/api/[[...path]]/route'
 
-const call = async (fn, path, body) => {
-  const req = new Request(`http://test/api/${path}`, {
-    method: fn === GET ? 'GET' : 'POST',
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { 'content-type': 'application/json' },
-  })
-  const res = await fn(req, { params: Promise.resolve({ path: path.split('?')[0].split('/') }) })
-  return { status: res.status, data: await res.json() }
+/** Each client keeps its own cookie jar, like a separate browser. */
+const makeClient = (ip = '1.1.1.1') => {
+  let cookie = ''
+  const call = async (fn, path, body, extraHeaders = {}) => {
+    const req = new Request(`http://test/api/${path}`, {
+      method: fn === GET ? 'GET' : 'POST',
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, ...(cookie ? { cookie } : {}), ...extraHeaders },
+    })
+    const res = await fn(req, { params: Promise.resolve({ path: path.split('?')[0].split('/') }) })
+    const set = res.headers.get('set-cookie')
+    if (set) cookie = set.split(';')[0]
+    return { status: res.status, data: await res.json(), headers: res.headers }
+  }
+  return { call }
 }
+
+const call = makeClient().call
 
 beforeAll(async () => {
   const r = await call(POST, 'seed', {})
@@ -119,5 +128,91 @@ describe('Cerca AI (offline fallback)', () => {
   it('flags emergencies', async () => {
     const r = await call(POST, 'ai/chat', { session_id: 's2', message: 'my dog ate chocolate and is having a seizure' })
     expect(r.data.emergency).toBe(true)
+  })
+})
+
+describe('visitor sandboxes', () => {
+  it('issues an HttpOnly cookie and does not leak internal fields', async () => {
+    const c = makeClient('2.2.2.2')
+    const res = await c.call(GET, 'bootstrap')
+    expect(res.headers.get('set-cookie')).toMatch(/cerca_sid=[0-9a-f-]{36}; Path=\/; HttpOnly; SameSite=Lax/)
+    expect(JSON.stringify(res.data)).not.toMatch(/"sid"|"expireAt"|"_id"/)
+  })
+
+  it('isolates writes between visitors', async () => {
+    const a = makeClient('3.3.3.3')
+    const b = makeClient('4.4.4.4')
+    const post = (await a.call(POST, 'posts', { text: 'only mine' })).data.post
+    expect((await a.call(GET, 'posts')).data.posts.some((p) => p.id === post.id)).toBe(true)
+    expect((await b.call(GET, 'posts')).data.posts.some((p) => p.id === post.id)).toBe(false)
+    expect((await b.call(POST, `posts/${post.id}/like`)).status).toBe(404)
+  })
+
+  it('reset only affects the caller', async () => {
+    const a = makeClient('5.5.5.5')
+    const b = makeClient('6.6.6.6')
+    const pa = (await a.call(POST, 'posts', { text: 'a keeps this' })).data.post
+    const pb = (await b.call(POST, 'posts', { text: 'b keeps this' })).data.post
+    await a.call(POST, 'seed', {})
+    expect((await a.call(GET, 'posts')).data.posts.some((p) => p.id === pa.id)).toBe(false)
+    expect((await b.call(GET, 'posts')).data.posts.some((p) => p.id === pb.id)).toBe(true)
+  })
+
+  it('ignores forged or malformed cookies', async () => {
+    const boot = await makeClient('7.7.7.8').call(GET, 'bootstrap', undefined, { cookie: 'cerca_sid=not-a-uuid' })
+    expect(boot.status).toBe(200)
+    expect(boot.headers.get('set-cookie')).toMatch(/cerca_sid=[0-9a-f-]{36}/)
+  })
+
+  it('health does not create a sandbox or cookie', async () => {
+    const res = await makeClient('8.8.8.8').call(GET, 'health')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('set-cookie')).toBeNull()
+  })
+
+  it('caps sandboxes per client', async () => {
+    const { LIMITS } = await import('@/lib/server/sandbox')
+    const before = LIMITS.maxPerIp
+    LIMITS.maxPerIp = 1
+    try {
+      const ip = `9.${Date.now() % 250}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`
+      expect((await makeClient(ip).call(GET, 'bootstrap')).status).toBe(200)
+      const second = await makeClient(ip).call(GET, 'bootstrap')
+      expect(second.status).toBe(503)
+      expect(second.headers.get('set-cookie')).toBeNull()
+    } finally {
+      LIMITS.maxPerIp = before
+    }
+  })
+
+  it('limits changes per sandbox', async () => {
+    const { LIMITS } = await import('@/lib/server/sandbox')
+    const before = LIMITS.maxWrites
+    LIMITS.maxWrites = 2
+    try {
+      const c = makeClient('10.1.1.1')
+      expect((await c.call(POST, 'posts', { text: 'one' })).status).toBe(201)
+      expect((await c.call(POST, 'posts', { text: 'two' })).status).toBe(201)
+      expect((await c.call(POST, 'posts', { text: 'three' })).status).toBe(429)
+      expect((await c.call(GET, 'posts')).status).toBe(200) // reads stay free
+    } finally {
+      LIMITS.maxWrites = before
+    }
+  })
+
+  it('rejects oversized bodies and unsafe photos', async () => {
+    const c = makeClient('11.1.1.1')
+    expect((await c.call(POST, 'posts', { text: 'x'.repeat(700_000) })).status).toBe(413)
+    expect((await c.call(POST, 'posts', { text: 'hi', photo: 'javascript:alert(1)' })).status).toBe(400)
+    expect((await c.call(POST, 'posts', { text: 'hi', photo: 'data:text/html;base64,AAAA' })).status).toBe(400)
+    expect((await c.call(POST, 'posts', { text: 'hi', photo: 'data:image/png;base64,AAAA' })).status).toBe(201)
+  })
+
+  it('rate-limits Cerca AI questions per sandbox', async () => {
+    const c = makeClient('12.1.1.1')
+    for (let i = 0; i < 30; i++) {
+      expect((await c.call(POST, 'ai/chat', { session_id: 's', message: 'leash pulling' })).status).toBe(200)
+    }
+    expect((await c.call(POST, 'ai/chat', { session_id: 's', message: 'leash pulling' })).status).toBe(429)
   })
 })

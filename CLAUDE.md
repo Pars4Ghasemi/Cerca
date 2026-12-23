@@ -14,6 +14,7 @@ MongoDB, Leaflet/OSM.
 ## Layout
 - `app/` routes (pages); `app/api/[[...path]]/route.js` is a thin entry that dispatches to `lib/server/`
 - `lib/server/modules/*` one file per feature, each exporting `routes = [{ method, path, handler }]`; throw `ApiError` for expected failures
+- `lib/server/sandbox.js` per-visitor sandboxes: handlers only get a scoped `db`; never use the raw db in a handler (except `public: true` routes)
 - `lib/server/ai/` prompt, Anthropic provider, offline fallback (no key = answers from knowledge base)
 - `components/cerca/` app components; `components/ui/` shadcn primitives (do not hand-edit)
 - `lib/` mongo client, seed data, knowledge base (RAG source for Cerca AI), constants

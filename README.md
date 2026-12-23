@@ -20,7 +20,7 @@ a pet assistant grounded in a curated knowledge base.
 | Cerca AI | `/ai` | Retrieval-grounded assistant with emergency detection and off-topic guard |
 | Profile | `/profile` | Owner, pet, progress, saved posts |
 
-Demo data seeds itself on the first API request. Everything runs as one demo user (Mia) — there is no auth.
+Every visitor gets a **private sandbox**: their own copy of the demo data, tied to an HttpOnly cookie and deleted automatically after 6 hours. Nothing one visitor does (posts, votes, cart, reports, resets) is visible to, or can break, anyone else's demo. The demo user is always Mia — there is no auth.
 
 ## Quick start
 
@@ -33,7 +33,7 @@ docker compose up -d        # local MongoDB (or use Homebrew/Atlas; set MONGO_UR
 yarn dev                    # http://localhost:3000
 ```
 
-Reset the demo data at any time: `curl -X POST localhost:3000/api/seed`
+Reset your own sandbox at any time: `curl -X POST localhost:3000/api/seed` (add `-c jar -b jar` to keep the cookie).
 
 ### Environment
 
@@ -44,6 +44,9 @@ Reset the demo data at any time: `curl -X POST localhost:3000/api/seed`
 | `NEXT_PUBLIC_BASE_URL` | no | Public base URL |
 | `ANTHROPIC_API_KEY` | no | Enables live Cerca AI answers. Without it, Cerca AI answers offline from the knowledge base |
 | `ANTHROPIC_MODEL` | no | Override the model (default `claude-haiku-5-5`) |
+| `SANDBOX_TTL_HOURS` | no | Sandbox lifetime (default 6) |
+| `MAX_SANDBOXES` / `MAX_SANDBOXES_PER_IP` | no | Caps on concurrent sandboxes (defaults 300 / 10); beyond them the API answers 503 |
+| `MAX_WRITES_PER_SANDBOX` | no | Change budget per sandbox (default 500); beyond it 429 |
 | `CORS_ORIGINS` | no | One extra origin allowed to call `/api` (same-origin only by default) |
 
 ## Architecture
@@ -59,7 +62,8 @@ lib/
   server/
     router.js              pattern router ("posts/:id/like") + error boundary
     http.js                ApiError, JSON helpers, id/clean utilities
-    seed.js                idempotent, race-safe seeding
+    seed.js                idempotent, race-safe per-sandbox seeding
+    sandbox.js             visitor cookie, scoped DB, TTL indexes, caps and write budget
     modules/               one file per feature: catalog, reports, community,
                            learning, services, marketplace, ai
     ai/                    prompt builder + Anthropic provider + offline fallback
@@ -96,4 +100,5 @@ The app needs a Node runtime and MongoDB, so GitHub Pages (static only) cannot h
 
 ## Notes
 
-- Demo only: no authentication, a single shared demo user, and anyone can write to the demo database. Do not store real data.
+- Public-demo safeguards: per-visitor sandboxes with TTL, caps on sandbox count and writes, 600 KB request limit, photo URL allow-list, 30 Cerca AI questions per hour per sandbox.
+- Not a production design: there is no authentication. Do not store real data.
