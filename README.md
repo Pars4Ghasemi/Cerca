@@ -4,6 +4,8 @@ A city-based pet app demo: a Lost & Found map, community posts and Q&A, daily le
 streaks and badges, pet services (sitters, rehoming), a marketplace with cart, and **Cerca AI**,
 a pet assistant grounded in a curated knowledge base.
 
+**[▶ Live demo → cerca-parsa-6cfc.vercel.app](https://cerca-parsa-6cfc.vercel.app)**
+
 **Stack:** Next.js 15 (App Router, JavaScript) · Tailwind + shadcn/ui · MongoDB · Leaflet + OpenStreetMap · Anthropic SDK (optional)
 
 ## Features
