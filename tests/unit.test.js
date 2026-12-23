@@ -53,3 +53,23 @@ describe('Cerca AI grounding', () => {
     expect(p).toContain('nothing relevant found')
   })
 })
+
+import { simulateReply } from '@/lib/server/chat/neighbours'
+
+describe('simulated neighbours', () => {
+  const conv = { petName: 'Rocco', participant: { role: 'owner', neighborhood: 'Kreuzberg' } }
+  it('answers the first urgent message with urgency', () => {
+    expect(simulateReply({ conversation: conv, text: 'I found him', urgent: true, turn: 0 })).toMatch(/right away/)
+  })
+  it('responds to keywords and cycles through fallbacks', () => {
+    expect(simulateReply({ conversation: conv, text: 'where can we meet', urgent: false, turn: 1 })).toMatch(/Kreuzberg/)
+    const a = simulateReply({ conversation: conv, text: 'hmm', urgent: false, turn: 0 })
+    const b = simulateReply({ conversation: conv, text: 'hmm', urgent: false, turn: 1 })
+    expect(a).not.toBe(b)
+  })
+  it('has a script for every role', () => {
+    for (const role of ['owner', 'finder', 'sitter']) {
+      expect(simulateReply({ conversation: { participant: { role, neighborhood: 'Mitte' } }, text: 'hello', urgent: false, turn: 0 }).length).toBeGreaterThan(10)
+    }
+  })
+})

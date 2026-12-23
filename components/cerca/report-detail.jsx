@@ -1,12 +1,15 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
 import { formatDistanceToNowStrict, format } from 'date-fns'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from '@/components/ui/drawer'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { UrgentBadge } from '@/components/cerca/chat'
 import { StatusBadge } from '@/components/cerca/ui-kit'
 import { MapPin, Clock, PawPrint, Ruler, Palette, CheckCircle2, MessageCircle, Phone, ArrowLeft } from 'lucide-react'
 
@@ -33,10 +36,16 @@ export default function ReportDetail({ report, open, onOpenChange }) {
   const [step, setStep] = useState('view')
   const [message, setMessage] = useState('')
   const [sending, setSending] = useState(false)
+  const [urgent, setUrgent] = useState(false)
+  const [error, setError] = useState('')
+  const [conversationId, setConversationId] = useState(null)
 
   useEffect(() => {
     if (open && report) {
       setStep('view')
+      setUrgent(false)
+      setError('')
+      setConversationId(null)
       setMessage(
         report.status === 'lost'
           ? `Hi ${report.reporter}, I think I saw ${report.petName || 'your pet'} near ${report.neighborhood} today. Happy to share details.`
@@ -52,16 +61,24 @@ export default function ReportDetail({ report, open, onOpenChange }) {
 
   const send = async () => {
     setSending(true)
+    setError('')
     try {
-      await fetch('/api/contacts', {
+      const res = await fetch('/api/conversations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reportId: report.id, to: report.reporter, message, kind: isLost ? 'sighting' : 'claim' }),
+        body: JSON.stringify({ reportId: report.id, text: message, urgent }),
       })
-    } catch {}
-    setSending(false)
-    setStep('sent')
-    toast.success(`Message sent to ${report.reporter}`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not send your message')
+      setConversationId(data.conversation.id)
+      setStep('sent')
+      window.dispatchEvent(new Event('cerca:messages-changed'))
+      toast.success(urgent ? `Urgent message sent to ${report.reporter}` : `Message sent to ${report.reporter}`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -128,12 +145,23 @@ export default function ReportDetail({ report, open, onOpenChange }) {
                   <Label htmlFor="contact-msg">Your message</Label>
                   <Textarea id="contact-msg" rows={5} value={message} onChange={(e) => setMessage(e.target.value)} className="rounded-2xl" />
                 </div>
+                {isLost ? (
+                  <div className="flex items-start justify-between gap-3 rounded-2xl border border-lost/30 bg-lost-soft/50 px-4 py-3">
+                    <div>
+                      <Label htmlFor="urgent-switch" className="font-bold">I have found this pet</Label>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Sends a high-priority message so {report.reporter} sees it first.</p>
+                    </div>
+                    <Switch id="urgent-switch" checked={urgent} onCheckedChange={setUrgent} data-testid="urgent-switch" />
+                  </div>
+                ) : null}
+                {urgent ? <UrgentBadge reason="found-pet" /> : null}
                 <div className="flex items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
                   {report.contact === 'Phone call' ? <Phone className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
                   Preferred contact: <span className="font-semibold text-foreground">{report.contact}</span>
                 </div>
+                {error ? <p className="rounded-xl bg-lost-soft px-3 py-2 text-sm font-medium text-lost" role="alert">{error}</p> : null}
                 <Button size="lg" className="press w-full rounded-full" disabled={sending || message.trim().length < 5} onClick={send} data-testid="contact-send">
-                  {sending ? 'Sending…' : 'Send message'}
+                  {sending ? 'Sending…' : urgent ? 'Send urgent message' : 'Send message'}
                 </Button>
               </div>
             </div>
@@ -146,9 +174,12 @@ export default function ReportDetail({ report, open, onOpenChange }) {
               </span>
               <h3 className="text-xl font-extrabold">Message sent to {report.reporter}</h3>
               <p className="max-w-sm text-sm text-muted-foreground">
-                {report.reporter} will get a notification in Cerca. In this prototype no real message is delivered.
+                {report.reporter} is a simulated neighbour in this demo, and has already replied. Continue the conversation in Messages.
               </p>
-              <Button variant="secondary" className="press mt-2 rounded-full" onClick={() => onOpenChange(false)}>Close</Button>
+              <Button asChild className="press mt-2 rounded-full">
+                <Link href={`/messages/${conversationId}`} data-testid="open-conversation">Open conversation</Link>
+              </Button>
+              <Button variant="ghost" className="press rounded-full" onClick={() => onOpenChange(false)}>Close</Button>
             </div>
           ) : null}
         </div>

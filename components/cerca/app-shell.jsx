@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Home, Map, Users, Store, User, Sparkles, Bell } from 'lucide-react'
+import { Home, Map, Users, Store, User, Sparkles, MessageCircle } from 'lucide-react'
+import MessagesBell from '@/components/cerca/messages-bell'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -11,6 +12,7 @@ const NAV = [
   { href: '/', label: 'Home', icon: Home, id: 'home' },
   { href: '/map', label: 'Map', icon: Map, id: 'map' },
   { href: '/community', label: 'Community', icon: Users, id: 'community' },
+  { href: '/messages', label: 'Messages', icon: MessageCircle, id: 'messages', desktopOnly: true },
   { href: '/services', label: 'Services', icon: Store, id: 'services' },
   { href: '/profile', label: 'Profile', icon: User, id: 'profile' },
 ]
@@ -79,9 +81,7 @@ export default function AppShell({ children }) {
                 <Sparkles className="mr-1.5 h-4 w-4" /> Ask Cerca
               </Link>
             </Button>
-            <Button variant="ghost" size="icon" className="press rounded-full text-muted-foreground" aria-label="Notifications">
-              <Bell className="h-5 w-5" />
-            </Button>
+            <MessagesBell />
             <Link href="/profile" aria-label="Your profile" className="press">
               <Avatar className="h-9 w-9 border border-border">
                 <AvatarImage src="" alt="Mia" />
@@ -114,7 +114,7 @@ export default function AppShell({ children }) {
         className="safe-bottom fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-card/95 backdrop-blur-md lg:hidden"
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-between px-1.5 py-1.5">
-          {NAV.map((item) => {
+          {NAV.filter((item) => !item.desktopOnly).map((item) => {
             const active = isActive(pathname, item.href)
             return (
               <li key={item.href} className="flex-1">

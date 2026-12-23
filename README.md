@@ -17,6 +17,7 @@ a pet assistant grounded in a curated knowledge base.
 | Community | `/community` | Posts (like, save, comment) and Q&A with answers and votes |
 | Learn | `/learn` | Lessons, points, daily streak, badges |
 | Services | `/services` | Sitter booking, rehoming interest, marketplace with cart |
+| Messages | `/messages` | Chat with owners, finders and sitters; urgent "I found a pet" messages are pinned and flagged |
 | Cerca AI | `/ai` | Retrieval-grounded assistant with emergency detection and off-topic guard |
 | Profile | `/profile` | Owner, pet, progress, saved posts |
 
@@ -65,13 +66,23 @@ lib/
     seed.js                idempotent, race-safe per-sandbox seeding
     sandbox.js             visitor cookie, scoped DB, TTL indexes, caps and write budget
     modules/               one file per feature: catalog, reports, community,
-                           learning, services, marketplace, ai
+                           learning, services, marketplace, ai, chat
+    chat/neighbours.js     scripted replies for simulated neighbours
     ai/                    prompt builder + Anthropic provider + offline fallback
 tests/                     unit tests + API integration tests
 ```
 
 Each module exports `routes = [{ method, path, handler }]`. Handlers throw `ApiError(status, message)`
 for expected failures; unexpected errors become a generic 500 and are logged server-side.
+
+### Messages
+
+Every visitor lives in a private sandbox, so the people they chat with are **simulated neighbours**:
+seeded conversations plus rule-based replies (`lib/server/chat/neighbours.js`). Starting a chat from a
+lost-pet report with *I have found this pet* switches on **urgent** priority: the conversation is pinned
+to the top, flagged in the list, and the neighbour answers with urgency. The bell in the header shows
+unread counts (red when something is urgent). Real person-to-person chat would need accounts, a shared
+store, moderation and rate limits; the conversation/message model is already shaped for that.
 
 ### Cerca AI
 

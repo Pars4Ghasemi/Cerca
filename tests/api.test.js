@@ -216,3 +216,68 @@ describe('visitor sandboxes', () => {
     expect((await c.call(POST, 'ai/chat', { session_id: 's', message: 'leash pulling' })).status).toBe(429)
   })
 })
+
+describe('chat', () => {
+  it('lists seeded conversations with urgent first and unread counts', async () => {
+    const c = makeClient('20.1.1.1')
+    const { data } = await c.call(GET, 'conversations')
+    expect(data.conversations.length).toBeGreaterThan(0)
+    expect(data.conversations[0].priority).toBe('urgent')
+    expect(data.unread).toBeGreaterThan(0)
+    expect(data.urgentUnread).toBe(1)
+  })
+
+  it('returns a thread in order and marks it read', async () => {
+    const c = makeClient('20.1.1.2')
+    const { data } = await c.call(GET, 'conversations/conv-rocco')
+    expect(data.messages.map((m) => m.from)).toEqual(['me', 'them'])
+    await c.call(POST, 'conversations/conv-rocco/read')
+    const list = (await c.call(GET, 'conversations')).data
+    expect(list.urgentUnread).toBe(0)
+    expect((await c.call(GET, 'conversations/nope')).status).toBe(404)
+  })
+
+  it('starts an urgent "found a pet" conversation and gets an urgent-aware reply', async () => {
+    const c = makeClient('20.1.1.3')
+    const res = await c.call(POST, 'conversations', { reportId: 'rep-balu', text: 'I have Balu with me right now', urgent: true })
+    expect(res.status).toBe(201)
+    expect(res.data.conversation.priority).toBe('urgent')
+    expect(res.data.conversation.reason).toBe('found-pet')
+    expect(res.data.messages.map((m) => m.from)).toEqual(['me', 'them'])
+    expect(res.data.messages[0].priority).toBe('urgent')
+    // The same report keeps one conversation.
+    const again = await c.call(POST, 'conversations', { reportId: 'rep-balu', text: 'Where can we meet?' })
+    expect(again.status).toBe(200)
+    expect(again.data.conversation.id).toBe(res.data.conversation.id)
+    const list = (await c.call(GET, 'conversations')).data.conversations
+    expect(list.filter((x) => x.reportId === 'rep-balu')).toHaveLength(1)
+  })
+
+  it('sends follow-up messages and stays scoped to the visitor', async () => {
+    const a = makeClient('20.1.1.4')
+    const b = makeClient('20.1.1.5')
+    const sent = await a.call(POST, 'conversations/conv-nala/messages', { text: 'Where can we meet?' })
+    expect(sent.status).toBe(201)
+    expect(sent.data.reply.from).toBe('them')
+    expect((await a.call(GET, 'conversations/conv-nala')).data.messages.length).toBe(4)
+    expect((await b.call(GET, 'conversations/conv-nala')).data.messages.length).toBe(2)
+  })
+
+  it('validates input', async () => {
+    const c = makeClient('20.1.1.6')
+    expect((await c.call(POST, 'conversations', { reportId: 'rep-balu', text: ' ' })).status).toBe(400)
+    expect((await c.call(POST, 'conversations', { reportId: 'nope', text: 'hello there' })).status).toBe(404)
+    expect((await c.call(POST, 'conversations', { reportId: 'rep-found-mitte', text: 'hello there', urgent: true })).status).toBe(400)
+    expect((await c.call(POST, 'conversations/conv-nala/messages', { text: 'x'.repeat(1001) })).status).toBe(400)
+    expect((await c.call(POST, 'conversations/nope/messages', { text: 'hello' })).status).toBe(404)
+  })
+
+  it('unlocks the Caring Owner badge after contacting a report', async () => {
+    const c = makeClient('20.1.1.7')
+    const before = (await c.call(GET, 'badges')).data.badges.find((b) => b.id === 'bd-caring')
+    expect(before.unlocked).toBe(false)
+    await c.call(POST, 'conversations', { reportId: 'rep-balu', text: 'I think I saw him' })
+    const after = (await c.call(GET, 'badges')).data.badges.find((b) => b.id === 'bd-caring')
+    expect(after.unlocked).toBe(true)
+  })
+})

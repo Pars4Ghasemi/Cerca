@@ -9,8 +9,9 @@ import * as learning from '@/lib/server/modules/learning'
 import * as services from '@/lib/server/modules/services'
 import * as marketplace from '@/lib/server/modules/marketplace'
 import * as ai from '@/lib/server/modules/ai'
+import * as chat from '@/lib/server/modules/chat'
 
-const resolve = createRouter([catalog, reports, community, learning, services, marketplace, ai].flatMap((m) => m.routes))
+const resolve = createRouter([catalog, reports, community, learning, services, marketplace, ai, chat].flatMap((m) => m.routes))
 
 async function handle(method, request, { params }) {
   const parts = (await params)?.path || []
