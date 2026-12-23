@@ -272,6 +272,22 @@ describe('chat', () => {
     expect((await c.call(POST, 'conversations/nope/messages', { text: 'hello' })).status).toBe(404)
   })
 
+  it('starts and reuses a conversation with a sitter, never urgent', async () => {
+    const c = makeClient('20.1.1.8')
+    const first = await c.call(POST, 'conversations', { sitterId: 'st-jonas', text: 'Are you free on Friday?' })
+    expect(first.status).toBe(201)
+    expect(first.data.conversation.participant.role).toBe('sitter')
+    expect(first.data.conversation.priority).toBe('normal')
+    const again = await c.call(POST, 'conversations', { sitterId: 'st-jonas', text: 'And on Saturday?' })
+    expect(again.data.conversation.id).toBe(first.data.conversation.id)
+    // The seeded thread with Anna is reused rather than duplicated.
+    const anna = await c.call(POST, 'conversations', { sitterId: 'st-anna', text: 'Tuesday works for me' })
+    expect(anna.data.conversation.id).toBe('conv-anna')
+    expect((await c.call(POST, 'conversations', { sitterId: 'st-jonas', text: 'hello there', urgent: true })).status).toBe(400)
+    expect((await c.call(POST, 'conversations', { sitterId: 'nope', text: 'hello there' })).status).toBe(404)
+    expect((await c.call(POST, 'conversations', { sitterId: 'st-jonas', reportId: 'rep-balu', text: 'hello there' })).status).toBe(400)
+  })
+
   it('unlocks the Caring Owner badge after contacting a report', async () => {
     const c = makeClient('20.1.1.7')
     const before = (await c.call(GET, 'badges')).data.badges.find((b) => b.id === 'bd-caring')

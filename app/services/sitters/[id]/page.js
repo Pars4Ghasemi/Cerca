@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { Chip, PlaceholderRows } from '@/components/cerca/ui-kit'
-import { ArrowLeft, Star, MapPin, CheckCircle2, Loader2, Quote } from 'lucide-react'
+import { ArrowLeft, Star, MapPin, CheckCircle2, Loader2, Quote, MessageCircle } from 'lucide-react'
 
 function todayPlus(days) {
   const d = new Date(Date.now() + days * 86400000)
@@ -20,6 +20,11 @@ function todayPlus(days) {
 
 export default function SitterProfilePage() {
   const { id } = useParams()
+  const router = useRouter()
+  const [chatOpen, setChatOpen] = useState(false)
+  const [chatText, setChatText] = useState('')
+  const [chatSending, setChatSending] = useState(false)
+  const [chatError, setChatError] = useState('')
   const [sitter, setSitter] = useState(null)
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
@@ -66,6 +71,25 @@ export default function SitterProfilePage() {
       setError(e.message)
     } finally {
       setSending(false)
+    }
+  }
+
+  const startChat = async () => {
+    setChatSending(true)
+    setChatError('')
+    try {
+      const res = await fetch('/api/conversations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sitterId: id, text: chatText }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not send your message')
+      window.dispatchEvent(new Event('cerca:messages-changed'))
+      router.push(`/messages/${data.conversation.id}`)
+    } catch (e) {
+      setChatError(e.message)
+      setChatSending(false)
     }
   }
 
@@ -153,11 +177,47 @@ export default function SitterProfilePage() {
             ))}
           </div>
 
-          <Button size="lg" className="press w-full rounded-full sm:w-auto" onClick={() => setOpen(true)} data-testid="open-booking">
-            Request Pet Sitting
-          </Button>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button size="lg" className="press w-full rounded-full sm:w-auto" onClick={() => setOpen(true)} data-testid="open-booking">
+              Request Pet Sitting
+            </Button>
+            <Button
+              size="lg"
+              variant="secondary"
+              className="press w-full rounded-full sm:w-auto"
+              onClick={() => {
+                setChatText(`Hi ${sitter.name}, I have a quick question about pet sitting for Milo.`)
+                setChatError('')
+                setChatSending(false)
+                setChatOpen(true)
+              }}
+              data-testid="open-chat"
+            >
+              <MessageCircle className="mr-1.5 h-4 w-4" /> Message {sitter.name}
+            </Button>
+          </div>
         </div>
       </Card>
+
+      <Dialog open={chatOpen} onOpenChange={setChatOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Message {sitter.name}</DialogTitle>
+            <DialogDescription>Ask a question before you book. {sitter.name} is a simulated neighbour in this demo.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="chat-msg">Your message</Label>
+            <Textarea id="chat-msg" rows={4} maxLength={1000} className="rounded-2xl" value={chatText} onChange={(e) => setChatText(e.target.value)} data-testid="sitter-chat-message" />
+            {chatError ? <p className="rounded-xl bg-lost-soft px-3 py-2 text-sm font-medium text-lost" role="alert">{chatError}</p> : null}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" className="press rounded-full" onClick={() => setChatOpen(false)}>Cancel</Button>
+            <Button className="press rounded-full" onClick={startChat} disabled={chatSending || chatText.trim().length < 2} data-testid="sitter-chat-send">
+              {chatSending ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Sending…</> : 'Send message'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="rounded-2xl">

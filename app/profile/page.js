@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { PageHeader, SectionHeader, EmptyState } from '@/components/cerca/ui-kit'
-import { Bookmark, Flame, Trophy, PawPrint, Lock, ChevronRight, GraduationCap } from 'lucide-react'
+import { Bookmark, Flame, Trophy, PawPrint, Lock, ChevronRight, GraduationCap, MessageCircle } from 'lucide-react'
+import { UrgentBadge } from '@/components/cerca/chat'
 
 const ago = (iso) => {
   try { return formatDistanceToNowStrict(new Date(iso), { addSuffix: true }) } catch { return '' }
@@ -18,14 +19,17 @@ export default function ProfilePage() {
   const [data, setData] = useState(null)
   const [badges, setBadges] = useState([])
   const [saved, setSaved] = useState([])
+  const [inbox, setInbox] = useState({ unread: 0, urgentUnread: 0, total: 0 })
 
   const load = useCallback(async () => {
     try {
-      const [b, p, posts] = await Promise.all([
+      const [b, p, posts, convs] = await Promise.all([
         fetch('/api/bootstrap').then((r) => r.json()),
         fetch('/api/progress').then((r) => r.json()),
         fetch('/api/posts').then((r) => r.json()),
+        fetch('/api/conversations').then((r) => r.json()),
       ])
+      setInbox({ unread: convs.unread || 0, urgentUnread: convs.urgentUnread || 0, total: (convs.conversations || []).length })
       setData({ ...b, progress: p.progress || b.progress })
       setBadges(p.badges || b.badges || [])
       setSaved((posts.posts || []).filter((x) => x.saved))
@@ -63,6 +67,22 @@ export default function ProfilePage() {
           </div>
         </div>
       </Card>
+
+      <Link href="/messages" className="press block" data-testid="profile-messages">
+        <Card className="flex items-center gap-4 rounded-3xl border-border bg-card p-5 shadow-soft transition-shadow hover:shadow-lift">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-secondary text-secondary-foreground">
+            <MessageCircle className="h-6 w-6" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-bold">Messages</p>
+            <p className="text-sm text-muted-foreground">
+              {inbox.unread ? `${inbox.unread} unread` : 'No unread messages'} · {inbox.total} conversation{inbox.total === 1 ? '' : 's'}
+            </p>
+            {inbox.urgentUnread ? <UrgentBadge className="mt-1.5" /> : null}
+          </div>
+          <ChevronRight className="h-5 w-5 text-muted-foreground" />
+        </Card>
+      </Link>
 
       <Card className="flex items-center gap-4 rounded-3xl border-border bg-card p-5 shadow-soft">
         <div className="h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-muted">
